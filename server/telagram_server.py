@@ -27,6 +27,9 @@ DATA_DIR = os.environ.get("TELAGRAM_DATA", "/var/lib/telagram")
 MAX_BODY = 4096
 SESSION_TTL = 7 * 86400
 LOCK = threading.RLock()
+# commands the panel can queue for an app; the app runs each one once (dedup by cid) and acks it.
+# to add one: a type here, a case in AeroAccess.exec() on the app, and a button in the panel.
+CMD_TYPES = {"logout", "message", "update"}
 
 
 # ---------- pure helpers (covered by --selftest) ----------
@@ -103,8 +106,10 @@ def clean_seen(d):
     build = d.get("build")
     if isinstance(build, bool) or not isinstance(build, int) or not 0 <= build < 10 ** 7:
         build = 0
+    ack = d.get("ack")
+    ack = [c for c in ack if isinstance(c, str) and 0 < len(c) <= 40][:100] if isinstance(ack, list) else []
     return {"id": uid, "username": s("username", 64), "name": s("name", 128), "device": s("device", 128),
-            "android": s("android", 16), "build": build}
+            "android": s("android", 16), "build": build, "ack": ack}
 
 
 class RateLimit:
@@ -201,6 +206,48 @@ class State:
         self.sync_blocklist()
         return False, "не удалось отправить в GitHub: " + (r.stderr.strip()[-200:] or "?")
 
+    def queue_cmd(self, target, ctype, text):
+        """put a command in the per-user queue; target = a user id/@nick, or '*' for everyone seen"""
+        if ctype not in CMD_TYPES:
+            return False, "неизвестная команда"
+        base = {"type": ctype, "at": int(time.time())}
+        if ctype == "message":
+            text = (text or "").strip()
+            if not text:
+                return False, "пустой текст"
+            base["text"] = text[:2000]
+        with LOCK:
+            ids = self._match(target)
+            if not ids:
+                return False, "нет такого пользователя"
+            for uid in ids:
+                u = self.users[uid]
+                u.setdefault("cmds", []).append(dict(base, cid=secrets.token_hex(6)))
+                u["cmds"] = u["cmds"][-20:]  # bound the queue; the app acks and drops them anyway
+            save_json(self.users_path, self.users)
+            self.dirty = True
+        return True, f"отправлено: {len(ids)}"
+
+    def clear_cmds(self, target):
+        with LOCK:
+            ids = self._match(target)
+            for uid in ids:
+                self.users[uid]["cmds"] = []
+            save_json(self.users_path, self.users)
+            self.dirty = True
+        return True, f"очищено: {len(ids)}"
+
+    def _match(self, target):
+        """target -> list of user ids: '*' = all, else one id or everyone with that @username (call under LOCK)"""
+        if target == "*":
+            return list(self.users)
+        n = norm_target(target)
+        if isinstance(n, int):
+            return [str(n)] if str(n) in self.users else []
+        if isinstance(n, str):
+            return [uid for uid, u in self.users.items() if (u.get("username") or "").lower() == n]
+        return []
+
     def seen(self, info, ip):
         uid = str(info["id"])
         now = int(time.time())
@@ -214,12 +261,15 @@ class State:
             u["last_seen"] = now
             u["ip"] = ip
             u["count"] = u.get("count", 0) + 1
+            q = [c for c in (u.get("cmds") or []) if c.get("cid") not in info.get("ack", [])]
+            u["cmds"] = q
+            commands = [{k: c[k] for k in ("cid", "type", "text") if k in c} for c in q]
             save_json(self.users_path, self.users)
             self.dirty = True
             blocked = is_blocked(self.blocked, info["id"], info["username"])
         if is_new:
             threading.Thread(target=self.notify_new, args=(info,), daemon=True).start()
-        return blocked
+        return blocked, commands
 
     def notify_new(self, info):
         token, owner = self.cfg.get("BOT_TOKEN", ""), self.cfg.get("OWNER_ID", "")
@@ -268,6 +318,11 @@ th{color:var(--mut);font-weight:500}.mut{color:var(--mut)}.ban{color:var(--bad);
 <button class="bad" onclick="act('ban',t.value)">Забанить</button> <button class="ok" onclick="act('unban',t.value)">Разбанить</button>
 <div id="msg" class="mut"></div></div>
 <div class="card"><b>Бан-лист</b> <span class="mut" id="bc"></span><div id="bl" class="mut"></div></div>
+<div class="card"><b>Команда</b> <span class="mut">цель: ID, @ник или * для всех</span><br><br>
+<input id="ct" placeholder="* / 123 / @nick" size="16" value="*">
+<select id="cty"><option value="logout">Выход из аккаунта</option><option value="message">Сообщение</option><option value="update">Проверить обновление</option></select>
+<input id="cmsg" placeholder="текст (для «Сообщение»)" size="24">
+<button onclick="sendCmd()">Отправить</button> <button class="bad" onclick="clearCmd()">Очистить очередь</button></div>
 <div class="card"><b>Пользователи</b> <span class="mut" id="uc"></span> <input id="q" placeholder="поиск" oninput="draw()">
 <div class="wrap"><table><thead><tr><th>ID</th><th>Имя</th><th>Устройство</th><th>Сборка</th><th>Последний вход</th><th>Первый</th><th></th></tr></thead><tbody id="ub"></tbody></table></div></div>
 <p class="mut"><a href="/logout" style="color:var(--mut)">выйти</a></p></main><script>
@@ -276,11 +331,14 @@ const D=t=>t?new Date(t*1000).toLocaleString('ru-RU'):'';
 function isB(id,u){u=(u||'').toLowerCase();return S.blocked.some(b=>String(b).replace('@','').toLowerCase()==String(id)||(u&&String(b).replace('@','').toLowerCase()==u))}
 function draw(){const q=document.getElementById('q').value.toLowerCase();const rows=Object.entries(S.users).sort((a,b)=>b[1].last_seen-a[1].last_seen)
 .filter(([id,u])=>!q||(id+' '+u.name+' '+u.username+' '+u.device).toLowerCase().includes(q));
-ub.innerHTML=rows.map(([id,u])=>{const b=isB(id,u.username);return `<tr><td>${E(id)}</td><td class="${b?'ban':''}">${E(u.name)}${u.username?'<br><span class=mut>@'+E(u.username)+'</span>':''}</td><td>${E(u.device)}<br><span class=mut>Android ${E(u.android)}</span></td><td>${E(u.build)}</td><td>${D(u.last_seen)}<br><span class=mut>${E(u.ip)} · ${E(u.count)} раз</span></td><td>${D(u.first_seen)}</td><td>${b?`<button class=ok onclick="act('unban','${E(id)}')">Разбан</button>`:`<button class=bad onclick="act('ban','${E(id)}')">Бан</button>`}</td></tr>`}).join('');
+ub.innerHTML=rows.map(([id,u])=>{const b=isB(id,u.username);return `<tr><td>${E(id)}</td><td class="${b?'ban':''}">${E(u.name)}${u.username?'<br><span class=mut>@'+E(u.username)+'</span>':''}</td><td>${E(u.device)}<br><span class=mut>Android ${E(u.android)}</span></td><td>${E(u.build)}</td><td>${D(u.last_seen)}<br><span class=mut>${E(u.ip)} · ${E(u.count)} раз</span></td><td>${D(u.first_seen)}</td><td>${b?`<button class=ok onclick="act('unban','${E(id)}')">Разбан</button>`:`<button class=bad onclick="act('ban','${E(id)}')">Бан</button>`} <button onclick="rowCmd('logout','${E(id)}')">Выход</button> <button onclick="rowCmd('message','${E(id)}')">Сообщ.</button>${u.cmds&&u.cmds.length?` <span class=mut>в очереди: ${u.cmds.length}</span>`:''}</td></tr>`}).join('');
 uc.textContent='('+Object.keys(S.users).length+')';bc.textContent='('+S.blocked.length+')';bl.textContent=S.blocked.join(', ')||'пусто'}
 async function load(){const r=await fetch('/api/admin/state');if(r.status==401){location='/login';return}S=await r.json();draw()}
-async function act(a,t){msg.textContent='…';const r=await fetch('/api/admin/'+a,{method:'POST',headers:{'Content-Type':'application/json','X-Panel':'1'},body:JSON.stringify({target:t})});
-const j=await r.json().catch(()=>({msg:'ошибка '+r.status}));msg.textContent=j.msg;load()}
+async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json','X-Panel':'1'},body:JSON.stringify(b)});return r.json().catch(()=>({msg:'ошибка '+r.status}))}
+async function act(a,t){msg.textContent='…';const j=await post('/api/admin/'+a,{target:t});msg.textContent=j.msg;load()}
+async function sendCmd(){msg.textContent='…';const j=await post('/api/admin/cmd',{target:ct.value,type:cty.value,text:cmsg.value});msg.textContent=j.msg;cmsg.value='';load()}
+async function clearCmd(){const j=await post('/api/admin/cmd_clear',{target:ct.value});msg.textContent=j.msg;load()}
+async function rowCmd(type,id){let text='';if(type=='message'){text=prompt('Текст сообщения пользователю:');if(text==null)return}msg.textContent='…';const j=await post('/api/admin/cmd',{target:id,type:type,text:text});msg.textContent=j.msg;load()}
 load();setInterval(load,15000)</script></body></html>"""
 
 LOGIN_HTML = """<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -383,7 +441,8 @@ def make_handler(app):
                     info = None
                 if info is None:
                     return self.js(400, {"msg": "bad"})
-                return self.js(200, {"blocked": app.st.seen(info, ip)})
+                blocked, commands = app.st.seen(info, ip)
+                return self.js(200, {"blocked": blocked, "commands": commands})
             if p == "/login":
                 if not app.login_ok(ip):
                     return self.send(429, LOGIN_HTML.replace("%s", "Слишком много попыток, подожди 10 минут"), "text/html; charset=utf-8")
@@ -404,6 +463,19 @@ def make_handler(app):
                 except (ValueError, AttributeError):
                     target = None
                 ok, msg = app.st.edit_blocklist(target, p.endswith("/ban"))
+                return self.js(200 if ok else 400, {"ok": ok, "msg": msg})
+            if p in ("/api/admin/cmd", "/api/admin/cmd_clear"):
+                if not self.session_ok() or self.headers.get("X-Panel") != "1":
+                    return self.js(401, {"msg": "нужен вход"})
+                try:
+                    d = json.loads(raw)
+                    target, ctype, text = d.get("target"), d.get("type"), d.get("text")
+                except (ValueError, AttributeError):
+                    return self.js(400, {"msg": "bad"})
+                if p.endswith("cmd_clear"):
+                    ok, msg = app.st.clear_cmds(target)
+                else:
+                    ok, msg = app.st.queue_cmd(target, ctype, text)
                 return self.js(200 if ok else 400, {"ok": ok, "msg": msg})
             self.js(404, {"msg": "нет такого"})
 
@@ -433,6 +505,7 @@ def selftest():
     assert clean_seen({"id": 5, "username": "u" * 100, "build": 3})["username"] == "u" * 64
     assert clean_seen({"id": True}) is None and clean_seen({"id": -1}) is None and clean_seen([]) is None
     assert clean_seen({"id": 9, "build": "7"})["build"] == 0
+    assert clean_seen({"id": 5, "ack": ["a", 3, "b" * 50]})["ack"] == ["a"] and clean_seen({"id": 5})["ack"] == []
     assert parse_env("# c\nA=1\nB = x=y\n\n") == {"A": "1", "B": "x=y"}
     rl = RateLimit(2)
     assert rl.allow("a", 100) and rl.allow("a", 101) and not rl.allow("a", 102) and rl.allow("a", 170)
