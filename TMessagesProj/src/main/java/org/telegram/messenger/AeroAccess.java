@@ -27,15 +27,27 @@ public class AeroAccess {
     public static final String BOT_TOKEN = BuildConfig.AERO_BOT_TOKEN;
     public static final long OWNER_CHAT_ID = BuildConfig.AERO_OWNER_ID;
     public static final String BLOCKLIST_URL = "https://raw.githubusercontent.com/Plaaaaaag/TelegramAero/master/access/blocklist.json";
+    // contents API (Accept: raw) is not CDN-cached like raw.githubusercontent (up to 5 min); 60 req/h per IP unauthenticated
+    public static final String BLOCKLIST_API_URL = "https://api.github.com/repos/Plaaaaaag/TelegramAero/contents/access/blocklist.json?ref=master";
+    // live 2026-11-29: a ban did nothing because the app only checked at start/login and stayed alive in background
+    private static final long RECHECK_MS = 120_000;
+    private static boolean loopStarted;
 
     private static final String PREFS = "aero_access";
 
     public static void checkAll() {
-        Utilities.globalQueue.postRunnable(() -> {
-            for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-                checkAccount(a);
-            }
-        }, 5000);
+        if (loopStarted) {
+            return;
+        }
+        loopStarted = true;
+        Utilities.globalQueue.postRunnable(AeroAccess::loop, 5000);
+    }
+
+    private static void loop() {
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            checkAccount(a);
+        }
+        Utilities.globalQueue.postRunnable(AeroAccess::loop, RECHECK_MS);
     }
 
     public static void check(int account) {
@@ -53,8 +65,13 @@ public class AeroAccess {
                 return;
             }
             report(user);
-            String body = httpGet(BLOCKLIST_URL + "?t=" + System.currentTimeMillis() / 60000);
-            if (body != null && isBlocked(body, user.id, user.username)) {
+            String body = httpGet(BLOCKLIST_API_URL, "application/vnd.github.raw");
+            if (body == null) {
+                body = httpGet(BLOCKLIST_URL + "?t=" + System.currentTimeMillis() / 60000, null); // rate-limited or API down
+            }
+            if (body == null) {
+                FileLog.d("AeroAccess: blocklist unavailable");
+            } else if (isBlocked(body, user.id, user.username)) {
                 FileLog.d("AeroAccess: account " + user.id + " is blocked by the owner");
                 AndroidUtilities.runOnUIThread(() -> {
                     MessagesController.getInstance(account).performLogout(1);
@@ -133,11 +150,15 @@ public class AeroAccess {
         }
     }
 
-    private static String httpGet(String url) {
+    private static String httpGet(String url, String accept) {
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(10000);
             c.setReadTimeout(10000);
+            c.setUseCaches(false);
+            if (accept != null) {
+                c.setRequestProperty("Accept", accept);
+            }
             if (c.getResponseCode() != 200) {
                 c.disconnect();
                 return null;
