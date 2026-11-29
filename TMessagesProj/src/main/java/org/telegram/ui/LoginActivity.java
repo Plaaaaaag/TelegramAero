@@ -1189,9 +1189,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
         builder.setTitle("Ключ API отклонён");
-        builder.setMessage("Сервер не принял встроенный ключ (" + errorText + ", api_id " + BuildVars.APP_ID + ").
-
-Введи свои api_id и api_hash с my.telegram.org → API development tools.");
+        builder.setMessage("Сервер не принял встроенный ключ (" + errorText + ", api_id " + BuildVars.APP_ID + ").\n\nВведи свои api_id и api_hash с my.telegram.org → API development tools.");
         builder.setPositiveButton("Ввести свой ключ", (dialog, which) -> showCustomApiDialog());
         builder.setNegativeButton(getString(R.string.Cancel), null);
         showDialog(builder.create());
