@@ -193,6 +193,9 @@ public class WebRtcAudioRecord {
               byteBuffer.putShort(a * 2, (short) mixed);
             }
           }
+          if (!microphoneMute) {
+            applyMicGain(byteBuffer, bytesRead);
+          }
           // It's possible we've been shut down during the read, and stopRecording() tried and
           // failed to join this thread. To be a bit safer, try to avoid calling any native methods
           // in case they've been unregistered after stopRecording() returned.
@@ -490,6 +493,39 @@ public class WebRtcAudioRecord {
   private native void nativeCacheDirectBufferAddress(ByteBuffer byteBuffer, long nativeAudioRecord);
 
   private native void nativeDataIsRecorded(int bytes, long nativeAudioRecord);
+
+  // Aero: mic boost for calls and voice chats, 0..MIC_GAIN_MAX_DB, applied to PCM16 before WebRTC.
+  public static final float MIC_GAIN_MAX_DB = 10f;
+  public static final String MIC_GAIN_PREF = "aero_mic_gain_db";
+  private static volatile float micGainDb = -1f; // -1 = not loaded from prefs yet
+
+  public static float getMicGainDb() {
+    if (micGainDb < 0) {
+      micGainDb = clampGainDb(org.telegram.messenger.MessagesController.getGlobalMainSettings().getFloat(MIC_GAIN_PREF, 0f));
+    }
+    return micGainDb;
+  }
+
+  public static void setMicGainDb(float db) {
+    micGainDb = clampGainDb(db);
+    org.telegram.messenger.MessagesController.getGlobalMainSettings().edit().putFloat(MIC_GAIN_PREF, micGainDb).apply();
+  }
+
+  static float clampGainDb(float db) {
+    return Float.isNaN(db) ? 0f : Math.max(0f, Math.min(MIC_GAIN_MAX_DB, db));
+  }
+
+  static void applyMicGain(ByteBuffer buffer, int bytes) {
+    float db = getMicGainDb();
+    if (db <= 0f) {
+      return;
+    }
+    float k = (float) Math.pow(10.0, db / 20.0);
+    for (int i = 0; i + 1 < bytes; i += 2) {
+      int v = Math.round(buffer.getShort(i) * k);
+      buffer.putShort(i, (short) Math.max(-32768, Math.min(32767, v)));
+    }
+  }
 
   @SuppressWarnings("NoSynchronizedMethodCheck")
   public static synchronized void setAudioSource(int source) {

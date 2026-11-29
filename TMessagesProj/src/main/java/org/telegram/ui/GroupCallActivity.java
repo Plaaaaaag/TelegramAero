@@ -239,9 +239,58 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     private static final int screen_capture_item = 9;
     private static final int sound_item = 10;
     private static final int noise_item = 11;
+    private static final int mic_gain_item = 14;
     private static final int comments_enable_item = 12;
     private static final int comments_disable_item = 13;
     private static final int user_item_gap = 0;
+
+    private void updateMicGainItem() {
+        float db = org.webrtc.voiceengine.WebRtcAudioRecord.getMicGainDb();
+        micGainItem.setSubtext(db > 0 ? String.format(java.util.Locale.US, "+%.1f дБ", db) : "Выкл");
+    }
+
+    private void showMicGainDialog() {
+        Context context = getContext();
+        int max = (int) (org.webrtc.voiceengine.WebRtcAudioRecord.MIC_GAIN_MAX_DB * 2); // 0.5 dB steps
+        LinearLayout layout = new LinearLayout(context);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(8), AndroidUtilities.dp(24), 0);
+        TextView valueView = new TextView(context);
+        valueView.setTextColor(Theme.getColor(Theme.key_voipgroup_nameText));
+        valueView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+        valueView.setGravity(Gravity.CENTER);
+        android.widget.SeekBar seekBar = new android.widget.SeekBar(context);
+        seekBar.setMax(max);
+        seekBar.setProgress(Math.round(org.webrtc.voiceengine.WebRtcAudioRecord.getMicGainDb() * 2));
+        valueView.setText(String.format(java.util.Locale.US, "+%.1f дБ", seekBar.getProgress() / 2f));
+        seekBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                org.webrtc.voiceengine.WebRtcAudioRecord.setMicGainDb(progress / 2f);
+                valueView.setText(String.format(java.util.Locale.US, "+%.1f дБ", progress / 2f));
+                updateMicGainItem();
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar bar) {
+            }
+        });
+        layout.addView(valueView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        layout.addView(seekBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 8));
+        AlertDialog.Builder builder = new AlertDialog.Builder(context);
+        builder.setTitle("Усиление микрофона");
+        builder.setView(layout);
+        builder.setDialogButtonColorKey(Theme.key_voipgroup_listeningText);
+        builder.setPositiveButton("Готово", null);
+        AlertDialog dialog = builder.create();
+        dialog.setBackgroundColor(Theme.getColor(Theme.key_voipgroup_dialogBackground));
+        dialog.show();
+        dialog.setTextColor(Theme.getColor(Theme.key_voipgroup_actionBarItems));
+    }
 
     private static final int MUTE_BUTTON_STATE_UNMUTE = 0;
     private static final int MUTE_BUTTON_STATE_MUTE = 1;
@@ -390,6 +439,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     private final ActionBarMenuSubItem editTitleItem;
     private ActionBarMenuSubItem soundItem;
     private final ActionBarMenuSubItem noiseItem;
+    private final ActionBarMenuSubItem micGainItem;
     private final ActionBarMenuSubItem permissionItem;
     private final ActionBarMenuSubItem recordItem;
     private final ActionBarMenuSubItem screenItem;
@@ -1688,6 +1738,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             noiseItem.setVisibility(View.VISIBLE);
         }
         noiseItem.setIcon(SharedConfig.noiseSupression ? R.drawable.msg_noise_on : R.drawable.msg_noise_off);
+        micGainItem.setVisibility(noiseItem.getVisibility());
         noiseItem.setSubtext(SharedConfig.noiseSupression ? getString(R.string.VoipNoiseCancellationEnabled) : getString(R.string.VoipNoiseCancellationDisabled));
 
         if (canManageCall()) {
@@ -2168,6 +2219,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                     accountSelectCell.setVisibility(View.GONE);
                     soundItem.setVisibility(View.GONE);
                     noiseItem.setVisibility(View.GONE);
+                    micGainItem.setVisibility(View.GONE);
                     otherItem.forceUpdatePopupPosition();
                 } else if (id == edit_item) {
                     enterEventSent = false;
@@ -2306,6 +2358,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                             userSwitchObject = object;
                         }
                     });
+                } else if (id == mic_gain_item) {
+                    showMicGainDialog();
                 } else if (id == noise_item) {
                     SharedConfig.toggleNoiseSupression();
                     VoIPService service = VoIPService.getSharedInstance();
@@ -4897,6 +4951,10 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
         noiseItem = otherItem.addSubItem(noise_item, R.drawable.msg_noise_on, null, getString(R.string.VoipNoiseCancellation), true, false);
         noiseItem.setItemHeight(56);
+
+        micGainItem = otherItem.addSubItem(mic_gain_item, R.drawable.input_mic, null, "Усиление микрофона", true, false);
+        micGainItem.setItemHeight(56);
+        updateMicGainItem();
 
         soundItemDivider = otherItem.addDivider(ColorUtils.blendARGB(Theme.getColor(Theme.key_voipgroup_actionBar), Color.BLACK, 0.3f));
         ((ViewGroup.MarginLayoutParams) soundItemDivider.getLayoutParams()).topMargin = 0;

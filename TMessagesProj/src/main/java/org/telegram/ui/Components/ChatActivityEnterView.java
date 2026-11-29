@@ -5194,6 +5194,14 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
             });
         }
+        options.add(R.drawable.msg_send, sendOnSpace ? "Отправка по пробелу: ВКЛ" : "Отправка по пробелу: ВЫКЛ", () -> {
+            sendOnSpace = !sendOnSpace;
+            MessagesController.getGlobalMainSettings().edit().putBoolean(SEND_ON_SPACE_PREF, sendOnSpace).apply();
+            if (messageSendPreview != null) {
+                messageSendPreview.dismiss(false);
+                messageSendPreview = null;
+            }
+        });
         options.setupSelectors();
         if (sendWhenOnlineButton != null) {
             TLRPC.User user = parentFragment == null ? null : parentFragment.getCurrentUser();
@@ -5974,6 +5982,12 @@ public class ChatActivityEnterView extends FrameLayout implements
             public void onTextChanged(CharSequence charSequence, int start, int before, int count) {
                 if (ignorePrevTextChange) {
                     return;
+                }
+                int len = charSequence.length();
+                // Aero: a space typed at the end sends the message (toggled from the send button long-press menu)
+                if (sendOnSpace && count > before && start + count == len && len > 0 && charSequence.charAt(len - 1) == ' '
+                        && editingMessageObject == null && charSequence.toString().trim().length() > 0) {
+                    AndroidUtilities.runOnUIThread(() -> sendMessage());
                 }
 
                 boolean allowChangeToSmile = true;
@@ -7356,6 +7370,9 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
         isRecordingStateChanged();
     }
+
+    private static final String SEND_ON_SPACE_PREF = "aero_send_on_space";
+    private static boolean sendOnSpace = MessagesController.getGlobalMainSettings().getBoolean(SEND_ON_SPACE_PREF, false);
 
     public boolean sendMessage() {
         if (richDraftActive && !UserConfig.getInstance(currentAccount).isPremium()) {
