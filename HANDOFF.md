@@ -84,3 +84,31 @@ The user calls it «тг», «апк тг», «TelaGram», «наш проект
   -> Desktop\TelaGram_старая. Older CI artifacts deleted.
 - Phone NOT connected (adb devices empty) -> not installed, presets not verified by ear. Next: connect phone, `adb install -r`, test
   Простое/Чистый голос in a voice message and a voice chat.
+
+## 2026-11-29 ~11:40 UTC — owner server, self-update, private source (IN PROGRESS)
+User: «переносим всё что можно на впс», admin panel, auto-update from GitHub keeping the session (hosting rent ends today,
+must be easy to replace the host); «системный пресет» = the processing chain Claude made (= «Чистый голос», already softened).
+Measured: VPS 31.131.26.25 is DOWN (no ping, 22/443/2087/8081 timeout) at 11:20 UTC -> nothing deployed yet.
+
+Design (all code committed, commit 93853bf + CI fix):
+- `server/telagram_server.py` (stdlib): POST /api/seen check-in {id,username,name,device,android,build} -> {"blocked"}, new account ->
+  bot message (token only in server config.env); web admin panel / (pbkdf2 password, HttpOnly SameSite=Strict cookie + X-Panel
+  header, 5 fails -> 10 min lock): users table, ban/unban -> commits access/blocklist.json to the PUBLIC repo with deploy key
+  dist_push; users.json backup every 5 min -> PRIVATE repo branch `state` (key state_push). `--selftest` passes; local HTTP + git
+  smoke test passed (seen/blocked, login, ban by @nick, unban, state push to bare repo).
+- `server/install.sh <ip> [port 8443]`: Ubuntu, apt caddy, TLS on <ip-dashed>.sslip.io:8443 (needs port 80 free for ACME), systemd
+  telagram.service + telagram-update.timer (5 min: pull public master, selftest, restart). Data /var/lib/telagram survives updates;
+  users restored from `state` branch on a new host.
+- `Tools/deploy_server.py <ip>` (PC): uploads config (bot.env + admin_password from ~/.claude/telagram-secrets) + keys, runs install,
+  then writes access/server.json in the public repo -> every app switches to the new host within 30 min. NOT run yet (no host).
+- App: AeroAccess check-in to server from access/server.json, fallback = GitHub blocklist (as before). Bot token REMOVED from APK
+  (BuildConfig.AERO_BOT_TOKEN/OWNER_ID gone, new BuildConfig.AERO_BUILD = CI run number). Reports now only via the server.
+- App: AeroUpdate (replaces upstream help.getAppUpdate in LaunchActivity.checkAppUpdate): update.json on public branch `update`,
+  build > AERO_BUILD -> dialog, download (size + sha256 check) to files/cache, install via FileProvider; same release.keystore ->
+  installs over, logins kept. Old builds have no updater: the first new build must be installed by hand.
+- Repos: private `Plaaaaaag/TelaGram-src` created (empty). Keys in ~/.claude/telagram-secrets (src_push, dist_push, state_push).
+  Claude's auto mode refused to add deploy keys/secrets -> user must run `bash Tools/setup_github.sh <BOT_TOKEN>`.
+Remaining after the user's setup: dispatch migrate.yml on the fork (snapshot -> private master, its CI builds + publishes update),
+then strip the fork's master to access/ + server/ + README (old builds keep reading access/blocklist.json there),
+local clone: `git remote add src https://github.com/Plaaaaaag/TelaGram-src.git`, fetch, `git reset --soft src/master`.
+Fork deletion (source history still reachable by SHA in the fork network) needs `gh auth refresh -s delete_repo` by the user.
