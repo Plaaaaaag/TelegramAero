@@ -194,7 +194,7 @@ public class WebRtcAudioRecord {
             }
           }
           if (!microphoneMute) {
-            applyMicGain(byteBuffer, bytesRead);
+            applyMicGain(MIC_CALL, byteBuffer, bytesRead, requestedSampleRate);
           }
           // It's possible we've been shut down during the read, and stopRecording() tried and
           // failed to join this thread. To be a bit safer, try to avoid calling any native methods
@@ -515,17 +515,14 @@ public class WebRtcAudioRecord {
     return Float.isNaN(db) ? 0f : Math.max(0f, Math.min(MIC_GAIN_MAX_DB, db));
   }
 
-  // also used by voice messages (MediaController) and round videos (InstantCameraView)
-  public static void applyMicGain(ByteBuffer buffer, int bytes) {
-    float db = getMicGainDb();
-    if (db <= 0f) {
-      return;
-    }
-    float k = (float) Math.pow(10.0, db / 20.0);
-    for (int i = 0; i + 1 < bytes; i += 2) {
-      int v = Math.round(buffer.getShort(i) * k);
-      buffer.putShort(i, (short) Math.max(-32768, Math.min(32767, v)));
-    }
+  // one processor per capture path so envelopes of a call and a voice message never mix
+  public static final MicBoost MIC_CALL = new MicBoost();
+  public static final MicBoost MIC_VOICE = new MicBoost();
+  public static final MicBoost MIC_VIDEO = new MicBoost();
+
+  // used by calls/voice chats (here), voice messages (MediaController) and round videos (InstantCameraView)
+  public static void applyMicGain(MicBoost path, ByteBuffer buffer, int bytes, int sampleRate) {
+    path.process(buffer, bytes, sampleRate, getMicGainDb());
   }
 
   @SuppressWarnings("NoSynchronizedMethodCheck")

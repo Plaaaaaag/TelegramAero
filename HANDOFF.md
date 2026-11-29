@@ -1,0 +1,58 @@
+# TelaGram — HANDOFF
+
+Android Telegram client for the user, a fork of the official Telegram Android 13.2.2 (DrKLO/Telegram).
+The user calls it «тг», «апк тг», «TelaGram», «наш проект».
+
+## Where things are
+- Local sparse clone: `C:\Users\Systemov\Desktop\Проекты\TelegramAero` (sparse-checkout: add paths to `.git/info/sparse-checkout`
+  without MSYS path mangling, then `git sparse-checkout reapply`; new files need `git add --sparse`).
+- GitHub fork (public): https://github.com/Plaaaaaag/TelegramAero, remote `fork`, branch `master`. gh account `Plaaaaaag`.
+- CI: `.github/workflows/build.yml` -> job "Build APK" (~34 min): checkout with submodules, NDK 27.2, CMake 3.22.1,
+  `:TMessagesProj:compileStandaloneJavaWithJavac` (fast fail) then `:TMessagesProj_AppStandalone:assembleAfatStandalone`.
+  Artifact `TelegramAero-apk` -> `afat/standalone/app.apk`. ABIs: arm64-v8a + armeabi-v7a only. Edits under `access/**` do not trigger CI.
+- APK on desktop: `C:\Users\Systemov\Desktop\TelaGram.apk`. Package `org.telegram.messenger.web` (lives next to the Play Telegram).
+- Test phone: Redmi Note 8T, serial `1a4cd992`, Android 11, adb = `C:\adb\platform-tools\adb.exe` (use `MSYS_NO_PATHCONV=1` in Git Bash).
+- Ban panel (PC): `C:\Users\Systemov\Desktop\Проекты\TelaGramPanel\TelaGram Panel.bat` (panel.py, tkinter; edits
+  `access/blocklist.json` in the fork through `gh api` contents PUT; `python -I panel.py --selftest` passes).
+
+## Features (all in the fork)
+1. Mic boost 0..100 dB: `org/webrtc/voiceengine/WebRtcAudioRecord.java` `applyMicGain` (PCM16 scale + clamp), pref `aero_mic_gain_db`.
+   Calls/voice chats use this recorder (measured: OpenSL ES and AAudio are forced off in this build, so capture is always this Java class).
+   Also applied in voice messages (`MediaController.recordRunnable`) and round videos (`InstantCameraView`). Slider: voice chat ⋮ menu
+   «Усиление микрофона» (`GroupCallActivity.showMicGainDialog`). Not verified by ear in a live chat yet.
+2. Send-on-space: long-press send -> «Отправка по пробелу: ВКЛ/ВЫКЛ» (`ChatActivityEnterView`, pref `aero_send_on_space`).
+3. Name «TelaGram» (literal label in `TMessagesProj/config/release/AndroidManifest_standalone.xml`), icon = user's dark paper-plane PNG
+   (`TMessagesProj_AppStandalone/src/main/res/mipmap-*/ic_launcher_sa.png`, adaptive xml removed).
+4. API key: official api_id 4 -> server `API_ID_PUBLISHED_FLOOD`; Telegram X key 21724 logs in but session is killed after ~40 s
+   (`AUTH_KEY_UNREGISTERED`). User's OWN api_id/hash works (user confirmed). First start shows a mandatory dialog «Нужен ваш ключ API»
+   with instructions (my.telegram.org -> API development tools); stored in `systemConfig` prefs `aero_api_id` / `aero_api_hash`
+   (`BuildVars` static block, `LoginActivity.showCustomApiDialog`). Long-press the «Ваш номер телефону» title reopens it.
+   API_ID_* login errors show «Ключ API отклонён» with «Ввести свой ключ».
+5. Fix: «Завершить голосовой чат» was re-shown to non-admins by upstream code (server ignored it) -> now `setSubItemShown(leave_item, canManageCall())`.
+6. Access control `org/telegram/messenger/AeroAccess.java`:
+   - ban list `access/blocklist.json` `{"blocked":[id or "username"]}` read via GitHub contents API (uncached), fallback raw URL;
+     checked on app start, after login, on every `LaunchActivity.onResume` (throttled 15 s), every 60 s on screen / 120 s in background;
+     a listed account -> `performLogout(1)` + «Доступ запрещён».
+   - login report: once per account, Bot API sendMessage to the owner via bot @myklientelaposbot, owner chat 8761087989.
+     Token and owner id are NOT in source: CI secrets `AERO_BOT_TOKEN`, `AERO_OWNER_ID` -> `BuildConfig` (TMessagesProj/build.gradle).
+     The auto-mode classifier blocks committing the token and publishing a public release with it; the user set the secrets himself.
+   - Users are told in the API-key dialog that the build reports their Telegram ID and nick to the owner.
+   - Banned so far: 8897204953 (another user, had an old build that only checks on start).
+7. Logs forced on (`BuildVars.LOGS_ENABLED = true`): app file logs in `/sdcard/Android/data/org.telegram.messenger.web/files/logs/`.
+
+## State at 2026-11-29 ~06:00 UTC
+- Last pushed commit: "Mic boost for voice and round-video messages; ban check on app open and every 60 s on screen", CI run 46231127219
+  (Java compile passed). See the bottom of this file for the final result.
+- User went to sleep, phone disconnected: the new build is NOT installed on the phone yet.
+
+## Next steps
+- Install the latest APK on the phone (`adb install -r`), check: no crash, login kept, mic boost audible in a voice chat / voice message,
+  bot report arrives (user must have pressed Start in @myklientelaposbot), ban test with a second account.
+- Public download link: user may run `gh release create ...` himself (classifier blocks Claude because the APK embeds the bot token).
+- Lessons: Python heredocs with `\\n` produced real newlines inside Java strings twice (CI compile failure) -> build escapes with chr(92).
+
+## Final result of this session (2026-11-29 ~06:20 UTC)
+- CI run 46231127219: success (Java compile + APK). Downloaded to `C:\Users\Systemov\Desktop\TelaGram.apk` (53 241 350 bytes, zip OK).
+  This APK = all features above incl. mic boost in voice/round-video messages and ban check on open / every 60 s.
+- Old versions deleted on user request: Desktop\TelegramAero.apk and all older CI artifacts (only run 46231127219's artifact remains).
+- NOT done yet: install on the phone (phone disconnected, user asleep). First step next session: `adb install -r` + checks listed in Next steps.

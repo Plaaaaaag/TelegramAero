@@ -281,6 +281,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         });
         layout.addView(valueView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         layout.addView(seekBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 8));
+        TextView hintView = new TextView(context);
+        hintView.setTextColor(Theme.getColor(Theme.key_voipgroup_lastSeenText));
+        hintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        hintView.setText("Громко и чётко: +15…+30 дБ. Шум в паузах не усиливается, пики сглаживаются без хрипа. Действует в звонках, голосовых и кружочках.");
+        layout.addView(hintView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
         builder.setTitle("Усиление микрофона");
         builder.setView(layout);

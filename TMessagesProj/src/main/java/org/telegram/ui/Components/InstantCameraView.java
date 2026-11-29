@@ -2307,7 +2307,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         byteBuffer.rewind();
                         readResult = audioRecorder.read(byteBuffer, 2048);
                         if (readResult > 0) {
-                            org.webrtc.voiceengine.WebRtcAudioRecord.applyMicGain(byteBuffer, readResult); // Aero: mic boost for round videos
+                            org.webrtc.voiceengine.WebRtcAudioRecord.applyMicGain(org.webrtc.voiceengine.WebRtcAudioRecord.MIC_VIDEO, byteBuffer, readResult, audioSampleRate); // Aero: mic boost for round videos
                         }
                         if (readResult > 0 && a % 2 == 0) {
                             byteBuffer.limit(readResult);
