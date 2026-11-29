@@ -118,5 +118,5 @@ Fork deletion (source history still reachable by SHA in the fork network) needs 
   `gh run view 46258043149 -R Plaaaaaag/TelegramAero`. If success: download artifact, rotate Desktop\TelaGram_новая -> _старая.
 - User has NOT yet run `bash Tools/setup_github.sh <BOT_TOKEN>` (no deploy keys on TelaGram-src, no bot.env). Ask again.
 - After setup: dispatch migrate.yml on the fork (`gh workflow run migrate.yml -R Plaaaaaag/TelegramAero`), wait for private CI,
-  then strip the fork with scratchpad script strip_fork.sh (copy of it is described in the section above; recreate if scratchpad is gone).
+  then strip the fork with ~/.claude/telagram-secrets/strip_fork.sh.
 - No VPS: 31.131.26.25 dead. Need new host IP + root password from the user, then `python -I Tools/deploy_server.py <ip>`.
