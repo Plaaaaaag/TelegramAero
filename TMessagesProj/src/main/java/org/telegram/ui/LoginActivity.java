@@ -1182,6 +1182,74 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
     }
 
+    // Fallback when the server rejects the built-in key: offer to enter own api_id/api_hash
+    private void showApiKeyRejectedAlert(String errorText) {
+        if (getParentActivity() == null) {
+            return;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+        builder.setTitle("Ключ API отклонён");
+        builder.setMessage("Сервер не принял встроенный ключ (" + errorText + ", api_id " + BuildVars.APP_ID + ").
+
+Введи свои api_id и api_hash с my.telegram.org → API development tools.");
+        builder.setPositiveButton("Ввести свой ключ", (dialog, which) -> showCustomApiDialog());
+        builder.setNegativeButton(getString(R.string.Cancel), null);
+        showDialog(builder.create());
+    }
+
+    private void showCustomApiDialog() {
+        if (getParentActivity() == null) {
+            return;
+        }
+        Context context = getParentActivity();
+        LinearLayout layout = new LinearLayout(context);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(24), dp(4), dp(24), 0);
+        EditText idField = new EditText(context);
+        idField.setHint("api_id");
+        idField.setInputType(InputType.TYPE_CLASS_NUMBER);
+        idField.setText(String.valueOf(BuildVars.APP_ID));
+        EditText hashField = new EditText(context);
+        hashField.setHint("api_hash");
+        hashField.setSingleLine(true);
+        hashField.setText(BuildVars.APP_HASH);
+        layout.addView(idField, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        layout.addView(hashField, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        AlertDialog.Builder builder = new AlertDialog.Builder(context);
+        builder.setTitle("Свой ключ API");
+        builder.setMessage("Пустые поля = ключ по умолчанию. После сохранения приложение перезапустится.");
+        builder.setView(layout);
+        builder.setPositiveButton("Сохранить", (dialog, which) -> {
+            SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
+            String idText = idField.getText().toString().trim();
+            String hashText = hashField.getText().toString().trim();
+            if (idText.isEmpty() && hashText.isEmpty()) {
+                prefs.edit().remove(BuildVars.CUSTOM_API_ID_PREF).remove(BuildVars.CUSTOM_API_HASH_PREF).commit();
+            } else {
+                int id;
+                try {
+                    id = Integer.parseInt(idText);
+                } catch (NumberFormatException e) {
+                    id = 0;
+                }
+                if (id <= 0 || !hashText.matches("[0-9a-fA-F]{32}")) {
+                    Toast.makeText(context, "Неверный api_id или api_hash (32 hex-символа)", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                prefs.edit().putInt(BuildVars.CUSTOM_API_ID_PREF, id).putString(BuildVars.CUSTOM_API_HASH_PREF, hashText).commit();
+            }
+            // api_id is passed to the native connection at startup, so restart the process
+            Intent restart = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            if (restart != null) {
+                restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                context.startActivity(restart);
+            }
+            Runtime.getRuntime().exit(0);
+        });
+        builder.setNegativeButton(getString(R.string.Cancel), null);
+        showDialog(builder.create());
+    }
+
     private void needShowAlert(String title, String text) {
         if (text == null || getParentActivity() == null) {
             return;
@@ -2081,6 +2149,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     lastTitleToast = Toast.makeText(context, LocaleController.formatPluralString("DebugMenuLoginToast", 5 - titleClickCount), Toast.LENGTH_SHORT);
                     lastTitleToast.show();
                 }
+            });
+            titleView.setOnLongClickListener(v -> {
+                showCustomApiDialog();
+                return true;
             });
 
             subtitleView = new LinkSpanDrawable.LinksTextView(context);
@@ -3271,6 +3343,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString("CodeExpired", R.string.CodeExpired));
                         } else if (error.text.startsWith("FLOOD_WAIT")) {
                             needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString("FloodWait", R.string.FloodWait));
+                        } else if (error.text.startsWith("API_ID")) {
+                            showApiKeyRejectedAlert(error.text);
                         } else if (error.code != -1000) {
                             AlertsCreator.processError(currentAccount, error, LoginActivity.this, req, phoneInputData.phoneNumber);
                         }

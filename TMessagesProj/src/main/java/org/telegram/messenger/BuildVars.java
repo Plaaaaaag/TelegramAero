@@ -26,8 +26,12 @@ public class BuildVars {
     public static boolean NO_SCOPED_STORAGE = Build.VERSION.SDK_INT <= 29;
     public static String BUILD_VERSION_STRING = BuildConfig.BUILD_VERSION_STRING;
 
-    public static int APP_ID = 4;
-    public static String APP_HASH = "014b35b6184100b085b0d0572f9b5103";
+    // Aero: api_id 4 answers API_ID_PUBLISHED_FLOOD for this unofficial signature (measured 2026-11-29),
+    // so default to Telegram X's id (as Nagram ships it); a custom pair can be set on the login screen (long-press title).
+    public static int APP_ID = 21724;
+    public static String APP_HASH = "3e0cb5efcd52300aec5994fdfc5bdc16";
+    public static final String CUSTOM_API_ID_PREF = "aero_api_id";
+    public static final String CUSTOM_API_HASH_PREF = "aero_api_hash";
 
     // SafetyNet key for Google Identity SDK, set it to empty to disable
     public static String SAFETYNET_KEY = "AIzaSyDqt8P-7F7CPCseMkOiVRgb1LY8RN1bvH8";
@@ -50,6 +54,12 @@ public class BuildVars {
         if (ApplicationLoader.applicationContext != null) {
             SharedPreferences sharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
             LOGS_ENABLED = true;
+            int customId = sharedPreferences.getInt(CUSTOM_API_ID_PREF, 0);
+            String customHash = sharedPreferences.getString(CUSTOM_API_HASH_PREF, "");
+            if (customId > 0 && customHash != null && customHash.matches("[0-9a-fA-F]{32}")) {
+                APP_ID = customId;
+                APP_HASH = customHash;
+            }
             if (LOGS_ENABLED) {
                 final Thread.UncaughtExceptionHandler pastHandler = Thread.getDefaultUncaughtExceptionHandler();
                 Thread.setDefaultUncaughtExceptionHandler((thread, exception) -> {
