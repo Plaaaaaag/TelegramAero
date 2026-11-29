@@ -246,12 +246,12 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
     private void updateMicGainItem() {
         float db = org.webrtc.voiceengine.WebRtcAudioRecord.getMicGainDb();
-        micGainItem.setSubtext(db > 0 ? String.format(java.util.Locale.US, "+%.1f дБ", db) : "Выкл");
+        micGainItem.setSubtext(db > 0 ? String.format(java.util.Locale.US, "+%d дБ", Math.round(db)) : "Выкл");
     }
 
     private void showMicGainDialog() {
         Context context = getContext();
-        int max = (int) (org.webrtc.voiceengine.WebRtcAudioRecord.MIC_GAIN_MAX_DB * 2); // 0.5 dB steps
+        int max = (int) org.webrtc.voiceengine.WebRtcAudioRecord.MIC_GAIN_MAX_DB; // 1 dB steps
         LinearLayout layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(8), AndroidUtilities.dp(24), 0);
@@ -261,13 +261,13 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         valueView.setGravity(Gravity.CENTER);
         android.widget.SeekBar seekBar = new android.widget.SeekBar(context);
         seekBar.setMax(max);
-        seekBar.setProgress(Math.round(org.webrtc.voiceengine.WebRtcAudioRecord.getMicGainDb() * 2));
-        valueView.setText(String.format(java.util.Locale.US, "+%.1f дБ", seekBar.getProgress() / 2f));
+        seekBar.setProgress(Math.round(org.webrtc.voiceengine.WebRtcAudioRecord.getMicGainDb()));
+        valueView.setText(String.format(java.util.Locale.US, "+%d дБ", seekBar.getProgress()));
         seekBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
-                org.webrtc.voiceengine.WebRtcAudioRecord.setMicGainDb(progress / 2f);
-                valueView.setText(String.format(java.util.Locale.US, "+%.1f дБ", progress / 2f));
+                org.webrtc.voiceengine.WebRtcAudioRecord.setMicGainDb(progress);
+                valueView.setText(String.format(java.util.Locale.US, "+%d дБ", progress));
                 updateMicGainItem();
             }
 

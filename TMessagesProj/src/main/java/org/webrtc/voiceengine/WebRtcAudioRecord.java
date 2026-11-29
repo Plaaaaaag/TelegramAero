@@ -495,7 +495,7 @@ public class WebRtcAudioRecord {
   private native void nativeDataIsRecorded(int bytes, long nativeAudioRecord);
 
   // Aero: mic boost for calls and voice chats, 0..MIC_GAIN_MAX_DB, applied to PCM16 before WebRTC.
-  public static final float MIC_GAIN_MAX_DB = 10f;
+  public static final float MIC_GAIN_MAX_DB = 100f;
   public static final String MIC_GAIN_PREF = "aero_mic_gain_db";
   private static volatile float micGainDb = -1f; // -1 = not loaded from prefs yet
 
