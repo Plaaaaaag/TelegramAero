@@ -56,3 +56,16 @@ The user calls it «тг», «апк тг», «TelaGram», «наш проект
   This APK = all features above incl. mic boost in voice/round-video messages and ban check on open / every 60 s.
 - Old versions deleted on user request: Desktop\TelegramAero.apk and all older CI artifacts (only run 46231127219's artifact remains).
 - NOT done yet: install on the phone (phone disconnected, user asleep). First step next session: `adb install -r` + checks listed in Next steps.
+
+## 2026-11-29 later: MicBoost + real voice/round-video recorders
+- User: «чтобы пользователя было громко слышно и чётко» and «в голосовых обычных не работает».
+- Cause of the voice-message miss: 13.x records voice notes via AudioRecorderV2 -> `utils/recorder/audio/AudioCapture.encodeFrame`
+  (RNNoise then Opus), and round videos via `utils/recorder/round/RoundVideoCodecRecorder` (AudioRecord -> MediaCodec input buffer).
+  The MediaController/InstantCameraView hooks are legacy paths (kept). Now hooked in both new recorders.
+- `org/webrtc/voiceengine/MicBoost.java`: HPF 100 Hz -> adaptive gate (boost only while speaking, -6 dB in pauses, dB-domain
+  interpolation) -> gain -> presence shelf -> 4:1 compressor -> soft limiter (max 0.97). Reference model + checks:
+  `python -I tools/micboost_model.py` (passes: 0 clipped samples at +15..+100 dB, pauses at noise floor).
+- Old APK kept as `Desktop\TelaGram_старая\TelaGram (старая).apk` (user rule: keep one «старая», delete older).
+- Build with these fixes: CI run 46234157477.
+- CI run 46234157477: success, downloaded to Desktop\TelaGram.apk (53 243 262 bytes). Older artifacts deleted. Not installed on the phone yet.
+- APK locations (user rule): new -> Desktop\TelaGram_новая\TelaGram (новая).apk, previous -> Desktop\TelaGram_старая\TelaGram (старая).apk; nothing else kept.
