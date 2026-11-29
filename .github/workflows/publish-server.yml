@@ -9,6 +9,7 @@ on:
 
 jobs:
   publish:
+    if: github.repository == 'Plaaaaaag/TelaGram-src'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

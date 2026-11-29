@@ -59,7 +59,7 @@ jobs:
 
       # update.json + APK -> public repo branch "update" (orphan, one commit); installed apps offer it via AeroUpdate
       - name: Publish update
-        if: env.HAS_DIST == 'true'
+        if: env.HAS_DIST == 'true' && github.repository == 'Plaaaaaag/TelaGram-src'
         env:
           DIST_KEY: ${{ secrets.DIST_DEPLOY_KEY }}
           BUILD: ${{ github.run_number }}
