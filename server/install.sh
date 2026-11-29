@@ -100,7 +100,10 @@ cat > /etc/caddy/Caddyfile <<EOF
 $HOST:$PORT {
 	reverse_proxy 127.0.0.1:8787
 }
+# other services on this host (vpnbot subscription, ACME webroot) keep their own sites here
+import /etc/caddy/conf.d/*.caddy
 EOF
+mkdir -p /etc/caddy/conf.d
 
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow 80/tcp >/dev/null; ufw allow "$PORT/tcp" >/dev/null; fi
 
