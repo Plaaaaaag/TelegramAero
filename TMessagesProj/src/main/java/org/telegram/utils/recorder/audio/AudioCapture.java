@@ -330,6 +330,10 @@ final class AudioCapture {
             frameBuffer.position(0);
             frameBuffer.limit(byteCount);
         }
+        // Aero: mic boost after RNNoise, right before Opus (voice messages are recorded here in 13.x, not in MediaController)
+        org.webrtc.voiceengine.WebRtcAudioRecord.applyMicGain(org.webrtc.voiceengine.WebRtcAudioRecord.MIC_VOICE, frameBuffer, byteCount, SAMPLE_RATE);
+        frameBuffer.position(0);
+        frameBuffer.limit(byteCount);
         if (encoder == null || encoder.writeFrame(frameBuffer, byteCount) == 0) {
             throw new IllegalStateException("Native Opus encoding failed");
         }

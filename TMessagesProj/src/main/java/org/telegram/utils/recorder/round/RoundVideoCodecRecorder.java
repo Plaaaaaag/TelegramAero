@@ -418,6 +418,8 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
                     audioCodec.queueInputBuffer(index, 0, 0, ptsUs, 0);
                     continue;
                 }
+                // Aero: mic boost for round videos (13.x records them here)
+                org.webrtc.voiceengine.WebRtcAudioRecord.applyMicGain(org.webrtc.voiceengine.WebRtcAudioRecord.MIC_VIDEO, buffer, bytesRead, AUDIO_SAMPLE_RATE);
                 int framesRead = bytesRead / AUDIO_BYTES_PER_FRAME;
                 if (audioBasePtsUs == Long.MIN_VALUE) {
                     audioBasePtsUs = resolveAudioBasePtsUs(framesRead);

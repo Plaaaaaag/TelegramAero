@@ -1,6 +1,7 @@
 package org.webrtc.voiceengine;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 // Aero mic boost: loud AND intelligible voice instead of a plain multiply + hard clip.
 // Chain per sample (PCM16 mono, native order): high-pass 100 Hz -> adaptive noise gate (the boost is applied only while
@@ -59,6 +60,10 @@ public final class MicBoost {
         if (gainDb <= 0f) {
             active = false;
             return;
+        }
+        // AudioRecord writes PCM in native order whatever the buffer's order is (MediaCodec input buffers are big-endian views)
+        if (buffer.order() != ByteOrder.nativeOrder()) {
+            buffer = buffer.duplicate().order(ByteOrder.nativeOrder());
         }
         if (sampleRate <= 0) {
             sampleRate = 48000;
