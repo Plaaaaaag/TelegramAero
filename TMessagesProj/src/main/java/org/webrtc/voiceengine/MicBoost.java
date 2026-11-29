@@ -14,8 +14,11 @@ public final class MicBoost {
     private static final double PRESENCE_HZ = 2500.0;
     private static final double PRESENCE_AMT = 0.6;
     private static final double GATE_MIN = Math.pow(10, -60.0 / 20);
-    private static final double GATE_ABOVE_FLOOR = 4.0;
-    private static final double PAUSE_GAIN = Math.pow(10, -6.0 / 20);
+    private static final double GATE_ABOVE_FLOOR = 2.0;
+    // live 2026-11-29: -6 dB pauses + 12 dB threshold + no hold swallowed word onsets/tails -> gentle expander:
+    // pauses only -3 dB, threshold 6 dB above the floor, 250 ms hold, 2 ms attack
+    private static final double PAUSE_GAIN = Math.pow(10, -3.0 / 20);
+    private static final double HOLD_SEC = 0.25;
     private static final double COMP_THR = 0.35;
     private static final double COMP_RATIO = 4.0;
     private static final double CEIL = 0.85;
@@ -24,6 +27,7 @@ public final class MicBoost {
     private int rate;
     private double aHpf, aLp, inAtt, inRel, gAtt, gRel, cAtt, cRel, nfDown, nfUp;
     private double x1, y1, lp, envIn, floor, gate, envC;
+    private int holdLeft, holdSamples;
     private boolean active;
 
     private static double coef(int rate, double ms) {
@@ -39,7 +43,8 @@ public final class MicBoost {
         aLp = dt / (rc2 + dt);
         inAtt = coef(rate, 5);
         inRel = coef(rate, 120);
-        gAtt = coef(rate, 8);
+        gAtt = coef(rate, 2);
+        holdSamples = (int) (rate * HOLD_SEC);
         gRel = coef(rate, 80);
         cAtt = coef(rate, 2);
         cRel = coef(rate, 120);
@@ -54,10 +59,11 @@ public final class MicBoost {
         floor = Math.pow(10, -50.0 / 20);
         gate = 0;
         envC = 0;
+        holdLeft = 0;
     }
 
-    public synchronized void process(ByteBuffer buffer, int bytes, int sampleRate, float gainDb) {
-        if (gainDb <= 0f) {
+    public synchronized void process(ByteBuffer buffer, int bytes, int sampleRate, float gainDb, int mode) {
+        if (gainDb <= 0f || mode == WebRtcAudioRecord.MIC_MODE_OFF) {
             active = false;
             return;
         }
@@ -75,6 +81,20 @@ public final class MicBoost {
         }
         active = true;
         double k = Math.pow(10.0, gainDb / 20.0);
+        if (mode == WebRtcAudioRecord.MIC_MODE_SIMPLE) {
+            // plain gain + the same soft limiter: louder, nothing is cut, no hard clipping
+            for (int i = 0; i + 1 < bytes; i += 2) {
+                double v = buffer.getShort(i) / 32768.0 * k;
+                double a = Math.abs(v);
+                if (a > CEIL) {
+                    a = CEIL + (MAX - CEIL) * Math.tanh((a - CEIL) / (MAX - CEIL));
+                    v = v < 0 ? -a : a;
+                }
+                int s = (int) Math.round(v * 32767.0);
+                buffer.putShort(i, (short) Math.max(-32768, Math.min(32767, s)));
+            }
+            return;
+        }
         double lnRatio = Math.log(k / PAUSE_GAIN);
         for (int i = 0; i + 1 < bytes; i += 2) {
             double x = buffer.getShort(i) / 32768.0;
@@ -86,7 +106,12 @@ public final class MicBoost {
             double a = Math.abs(y);
             envIn = (a > envIn ? inAtt : inRel) * (envIn - a) + a;
             floor = (envIn < floor ? nfDown : nfUp) * (floor - envIn) + envIn;
-            double target = envIn > Math.max(GATE_MIN, floor * GATE_ABOVE_FLOOR) ? 1.0 : 0.0;
+            if (envIn > Math.max(GATE_MIN, floor * GATE_ABOVE_FLOOR)) {
+                holdLeft = holdSamples;
+            } else if (holdLeft > 0) {
+                holdLeft--;
+            }
+            double target = holdLeft > 0 ? 1.0 : 0.0;
             gate = (target > gate ? gAtt : gRel) * (gate - target) + target;
             double v = y * PAUSE_GAIN * Math.exp(lnRatio * gate);
             // 3. presence shelf

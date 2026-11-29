@@ -497,6 +497,25 @@ public class WebRtcAudioRecord {
   // Aero: mic boost for calls and voice chats, 0..MIC_GAIN_MAX_DB, applied to PCM16 before WebRTC.
   public static final float MIC_GAIN_MAX_DB = 100f;
   public static final String MIC_GAIN_PREF = "aero_mic_gain_db";
+  // presets: OFF, SIMPLE = gain + soft limiter (default: user found the gated chain cut words), CLEAN = full voice chain
+  public static final int MIC_MODE_OFF = 0;
+  public static final int MIC_MODE_SIMPLE = 1;
+  public static final int MIC_MODE_CLEAN = 2;
+  public static final String MIC_MODE_PREF = "aero_mic_mode";
+  private static volatile int micMode = -1;
+
+  public static int getMicMode() {
+    if (micMode < 0) {
+      int m = org.telegram.messenger.MessagesController.getGlobalMainSettings().getInt(MIC_MODE_PREF, MIC_MODE_SIMPLE);
+      micMode = (m < MIC_MODE_OFF || m > MIC_MODE_CLEAN) ? MIC_MODE_SIMPLE : m;
+    }
+    return micMode;
+  }
+
+  public static void setMicMode(int mode) {
+    micMode = (mode < MIC_MODE_OFF || mode > MIC_MODE_CLEAN) ? MIC_MODE_SIMPLE : mode;
+    org.telegram.messenger.MessagesController.getGlobalMainSettings().edit().putInt(MIC_MODE_PREF, micMode).apply();
+  }
   private static volatile float micGainDb = -1f; // -1 = not loaded from prefs yet
 
   public static float getMicGainDb() {
@@ -522,7 +541,7 @@ public class WebRtcAudioRecord {
 
   // used by calls/voice chats (here), voice messages (MediaController) and round videos (InstantCameraView)
   public static void applyMicGain(MicBoost path, ByteBuffer buffer, int bytes, int sampleRate) {
-    path.process(buffer, bytes, sampleRate, getMicGainDb());
+    path.process(buffer, bytes, sampleRate, getMicGainDb(), getMicMode());
   }
 
   @SuppressWarnings("NoSynchronizedMethodCheck")

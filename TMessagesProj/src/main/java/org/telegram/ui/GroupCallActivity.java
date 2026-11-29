@@ -245,56 +245,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     private static final int user_item_gap = 0;
 
     private void updateMicGainItem() {
-        float db = org.webrtc.voiceengine.WebRtcAudioRecord.getMicGainDb();
-        micGainItem.setSubtext(db > 0 ? String.format(java.util.Locale.US, "+%d дБ", Math.round(db)) : "Выкл");
+        micGainItem.setSubtext(AeroMicDialog.summary());
     }
 
     private void showMicGainDialog() {
-        Context context = getContext();
-        int max = (int) org.webrtc.voiceengine.WebRtcAudioRecord.MIC_GAIN_MAX_DB; // 1 dB steps
-        LinearLayout layout = new LinearLayout(context);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(8), AndroidUtilities.dp(24), 0);
-        TextView valueView = new TextView(context);
-        valueView.setTextColor(Theme.getColor(Theme.key_voipgroup_nameText));
-        valueView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
-        valueView.setGravity(Gravity.CENTER);
-        android.widget.SeekBar seekBar = new android.widget.SeekBar(context);
-        seekBar.setMax(max);
-        seekBar.setProgress(Math.round(org.webrtc.voiceengine.WebRtcAudioRecord.getMicGainDb()));
-        valueView.setText(String.format(java.util.Locale.US, "+%d дБ", seekBar.getProgress()));
-        seekBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
-                org.webrtc.voiceengine.WebRtcAudioRecord.setMicGainDb(progress);
-                valueView.setText(String.format(java.util.Locale.US, "+%d дБ", progress));
-                updateMicGainItem();
-            }
-
-            @Override
-            public void onStartTrackingTouch(android.widget.SeekBar bar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(android.widget.SeekBar bar) {
-            }
-        });
-        layout.addView(valueView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        layout.addView(seekBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 8));
-        TextView hintView = new TextView(context);
-        hintView.setTextColor(Theme.getColor(Theme.key_voipgroup_lastSeenText));
-        hintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        hintView.setText("Громко и чётко: +15…+30 дБ. Шум в паузах не усиливается, пики сглаживаются без хрипа. Действует в звонках, голосовых и кружочках.");
-        layout.addView(hintView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
-        AlertDialog.Builder builder = new AlertDialog.Builder(context);
-        builder.setTitle("Усиление микрофона");
-        builder.setView(layout);
-        builder.setDialogButtonColorKey(Theme.key_voipgroup_listeningText);
-        builder.setPositiveButton("Готово", null);
-        AlertDialog dialog = builder.create();
-        dialog.setBackgroundColor(Theme.getColor(Theme.key_voipgroup_dialogBackground));
-        dialog.show();
-        dialog.setTextColor(Theme.getColor(Theme.key_voipgroup_actionBarItems));
+        AeroMicDialog.show(getContext(), null, true, this::updateMicGainItem);
     }
 
     private static final int MUTE_BUTTON_STATE_UNMUTE = 0;

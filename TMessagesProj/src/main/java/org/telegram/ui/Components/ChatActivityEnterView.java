@@ -5194,6 +5194,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
             });
         }
+        options.add(R.drawable.input_mic, "Усиление микрофона: " + org.telegram.ui.AeroMicDialog.summary(), () -> {
+            if (messageSendPreview != null) {
+                messageSendPreview.dismiss(false);
+                messageSendPreview = null;
+            }
+            org.telegram.ui.AeroMicDialog.show(getContext(), resourcesProvider, false, null);
+        });
         options.add(R.drawable.msg_send, sendOnSpace ? "Отправка по пробелу: ВКЛ" : "Отправка по пробелу: ВЫКЛ", () -> {
             sendOnSpace = !sendOnSpace;
             MessagesController.getGlobalMainSettings().edit().putBoolean(SEND_ON_SPACE_PREF, sendOnSpace).apply();
