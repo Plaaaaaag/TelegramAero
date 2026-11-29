@@ -1,0 +1,7 @@
+{
+ "build": 103,
+ "size": 53246795,
+ "sha256": "d5323950d731a6ecc1a2cd3973c2521cc640ce27fa4e96a9e19ced893af20b4c",
+ "notes": "Owner command channel: panel queues logout/message/update, app runs each once and acks",
+ "url": "https://raw.githubusercontent.com/Plaaaaaag/TelegramAero/update/TelaGram-103.apk"
+}
