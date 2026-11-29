@@ -1214,6 +1214,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 int len = audioRecorder.read(buffer, buffer.capacity());
                 if (len > 0) {
                     buffer.limit(len);
+                    org.webrtc.voiceengine.WebRtcAudioRecord.applyMicGain(buffer, len); // Aero: same mic boost as calls
                     double sum = 0;
                     try {
                         long newSamplesCount = samplesCount + len / 2;

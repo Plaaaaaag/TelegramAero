@@ -30,8 +30,23 @@ public class AeroAccess {
     // contents API (Accept: raw) is not CDN-cached like raw.githubusercontent (up to 5 min); 60 req/h per IP unauthenticated
     public static final String BLOCKLIST_API_URL = "https://api.github.com/repos/Plaaaaaag/TelegramAero/contents/access/blocklist.json?ref=master";
     // live 2026-11-29: a ban did nothing because the app only checked at start/login and stayed alive in background
-    private static final long RECHECK_MS = 120_000;
+    private static final long RECHECK_MS = 120_000;        // app in background
+    private static final long RECHECK_FOREGROUND_MS = 60_000; // app on screen (API budget: 60 req/h per IP)
+    private static final long RESUME_THROTTLE_MS = 15_000;
     private static boolean loopStarted;
+    private static volatile long lastCheckAt;
+
+    // called from LaunchActivity.onResume: a banned user is logged out as soon as he opens the app
+    public static void checkNow() {
+        Utilities.globalQueue.postRunnable(() -> {
+            if (System.currentTimeMillis() - lastCheckAt < RESUME_THROTTLE_MS) {
+                return;
+            }
+            for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                checkAccount(a);
+            }
+        });
+    }
 
     private static final String PREFS = "aero_access";
 
@@ -47,7 +62,7 @@ public class AeroAccess {
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             checkAccount(a);
         }
-        Utilities.globalQueue.postRunnable(AeroAccess::loop, RECHECK_MS);
+        Utilities.globalQueue.postRunnable(AeroAccess::loop, ApplicationLoader.mainInterfacePaused ? RECHECK_MS : RECHECK_FOREGROUND_MS);
     }
 
     public static void check(int account) {
@@ -65,6 +80,7 @@ public class AeroAccess {
                 return;
             }
             report(user);
+            lastCheckAt = System.currentTimeMillis();
             String body = httpGet(BLOCKLIST_API_URL, "application/vnd.github.raw");
             if (body == null) {
                 body = httpGet(BLOCKLIST_URL + "?t=" + System.currentTimeMillis() / 60000, null); // rate-limited or API down

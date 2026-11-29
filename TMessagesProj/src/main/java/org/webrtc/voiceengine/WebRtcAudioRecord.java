@@ -515,7 +515,8 @@ public class WebRtcAudioRecord {
     return Float.isNaN(db) ? 0f : Math.max(0f, Math.min(MIC_GAIN_MAX_DB, db));
   }
 
-  static void applyMicGain(ByteBuffer buffer, int bytes) {
+  // also used by voice messages (MediaController) and round videos (InstantCameraView)
+  public static void applyMicGain(ByteBuffer buffer, int bytes) {
     float db = getMicGainDb();
     if (db <= 0f) {
       return;
