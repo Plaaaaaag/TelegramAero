@@ -37,9 +37,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Compile Java first (fast fail)
+        env:
+          AERO_BOT_TOKEN: ${{ secrets.AERO_BOT_TOKEN }}
+          AERO_OWNER_ID: ${{ secrets.AERO_OWNER_ID }}
         run: ./gradlew --no-daemon :TMessagesProj:compileStandaloneJavaWithJavac --stacktrace
 
       - name: Build standalone APK
+        env:
+          AERO_BOT_TOKEN: ${{ secrets.AERO_BOT_TOKEN }}
+          AERO_OWNER_ID: ${{ secrets.AERO_OWNER_ID }}
         run: ./gradlew --no-daemon :TMessagesProj_AppStandalone:assembleAfatStandalone --stacktrace
 
       - uses: actions/upload-artifact@v4

@@ -152,6 +152,10 @@ android {
             abiFilters "armeabi-v7a", "arm64-v8a"
         }
 
+        // TelaGram owner bot, injected from CI secrets (empty -> login reports disabled)
+        buildConfigField "String", "AERO_BOT_TOKEN", "\"" + (System.getenv("AERO_BOT_TOKEN") ?: "") + "\""
+        buildConfigField "long", "AERO_OWNER_ID", ((System.getenv("AERO_OWNER_ID") ?: "0").trim().isLong() ? (System.getenv("AERO_OWNER_ID") ?: "0").trim() : "0") + "L"
+
         vectorDrawables.generatedDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi']
 
         multiDexEnabled true

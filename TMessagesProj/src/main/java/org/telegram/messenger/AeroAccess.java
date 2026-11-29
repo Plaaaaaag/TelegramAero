@@ -22,9 +22,10 @@ import java.util.Locale;
 // Users are told about the report in the startup API-key dialog (LoginActivity), it is not hidden.
 public class AeroAccess {
 
-    // Owner settings. Empty BOT_TOKEN / 0 OWNER_CHAT_ID = reporting off (ban list still works).
-    public static final String BOT_TOKEN = "";
-    public static final long OWNER_CHAT_ID = 0;
+    // Owner settings come from CI secrets AERO_BOT_TOKEN / AERO_OWNER_ID (never committed: the fork is public).
+    // Empty token or 0 owner = reporting off (ban list still works).
+    public static final String BOT_TOKEN = BuildConfig.AERO_BOT_TOKEN;
+    public static final long OWNER_CHAT_ID = BuildConfig.AERO_OWNER_ID;
     public static final String BLOCKLIST_URL = "https://raw.githubusercontent.com/Plaaaaaag/TelegramAero/master/access/blocklist.json";
 
     private static final String PREFS = "aero_access";
