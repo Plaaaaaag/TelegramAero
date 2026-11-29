@@ -78,3 +78,9 @@ The user calls it «тг», «апк тг», «TelaGram», «наш проект
   opened from voice chat ⋮ menu AND from the chat send long-press menu («Усиление микрофона: …»).
 - CI run 46240237776 started 07:56 UTC. After power returns: check it, download artifact, apply the folder rule
   (Desktop\TelaGram_новая -> old one to Desktop\TelaGram_старая), delete older artifacts, install on phone if connected.
+
+## 2026-11-29 ~10:20 UTC — build 46240237776 collected
+- CI run 46240237776: success. APK (53 244 226 bytes, zip OK) -> Desktop\TelaGram_новая\TelaGram (новая).apk; previous build (46234157477)
+  -> Desktop\TelaGram_старая. Older CI artifacts deleted.
+- Phone NOT connected (adb devices empty) -> not installed, presets not verified by ear. Next: connect phone, `adb install -r`, test
+  Простое/Чистый голос in a voice message and a voice chat.
