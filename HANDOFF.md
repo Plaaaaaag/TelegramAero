@@ -69,3 +69,12 @@ The user calls it «тг», «апк тг», «TelaGram», «наш проект
 - Build with these fixes: CI run 46234157477.
 - CI run 46234157477: success, downloaded to Desktop\TelaGram.apk (53 243 262 bytes). Older artifacts deleted. Not installed on the phone yet.
 - APK locations (user rule): new -> Desktop\TelaGram_новая\TelaGram (новая).apk, previous -> Desktop\TelaGram_старая\TelaGram (старая).apk; nothing else kept.
+
+## 2026-11-29 07:56 UTC — BUILD IN PROGRESS (power cut expected)
+- User: words were swallowed by the gated MicBoost («даже раньше было лучше»), wants presets incl. a fixed «system» one, settings
+  not only in the voice chat, session backup to his hosting if reachable, sessions/projects private.
+- Done in code: presets Выкл / Простое (DEFAULT: gain + soft limiter, nothing cut) / Чистый голос (gate softened: pauses -3 dB,
+  threshold 6 dB over floor, 250 ms hold, 2 ms attack). Pref `aero_mic_mode`. Shared dialog `org/telegram/ui/AeroMicDialog.java`
+  opened from voice chat ⋮ menu AND from the chat send long-press menu («Усиление микрофона: …»).
+- CI run 46240237776 started 07:56 UTC. After power returns: check it, download artifact, apply the folder rule
+  (Desktop\TelaGram_новая -> old one to Desktop\TelaGram_старая), delete older artifacts, install on phone if connected.
