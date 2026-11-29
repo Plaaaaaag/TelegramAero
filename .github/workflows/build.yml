@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - 'access/**'
   workflow_dispatch:
 
 jobs:
