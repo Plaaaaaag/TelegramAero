@@ -6118,6 +6118,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     private boolean firstAppUpdateCheck = true;
     public void checkAppUpdate(boolean force, Browser.Progress progress) {
+        // TelaGram: own updates from GitHub (upstream check would offer the official Telegram APK)
+        org.telegram.messenger.AeroUpdate.check(this, force, progress != null ? progress::end : null);
+        if (true) {
+            return;
+        }
         if (!ApplicationLoader.isStandaloneBuild() && !ApplicationLoader.isBetaBuild()) {
             return;
         }

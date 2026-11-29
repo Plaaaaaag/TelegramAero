@@ -1,0 +1,22 @@
+name: Migrate source to private repo
+
+# one-time: snapshot of this tree -> Plaaaaaag/TelaGram-src master (deploy key SRC_PUSH_KEY). Runs only on the public fork.
+on: workflow_dispatch
+
+jobs:
+  migrate:
+    if: github.repository == 'Plaaaaaag/TelegramAero'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - env:
+          KEY: ${{ secrets.SRC_PUSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/src && chmod 600 ~/.ssh/src
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/src -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git checkout -q --orphan snapshot
+          git rm -q --cached .github/workflows/migrate.yml && rm .github/workflows/migrate.yml
+          git -c user.name=TelaGram -c user.email=ci@telagram.local commit -qm "TelaGram source (snapshot of public fork ${GITHUB_SHA::7})"
+          git push git@github.com:Plaaaaaag/TelaGram-src.git snapshot:master

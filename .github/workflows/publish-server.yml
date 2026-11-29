@@ -1,0 +1,27 @@
+name: Publish server
+
+# server/ -> public repo master (VPS installs and auto-updates from there every 5 min)
+on:
+  push:
+    branches: [master]
+    paths: ['server/**']
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 server/telagram_server.py --selftest
+      - name: Push to public repo
+        env:
+          DIST_KEY: ${{ secrets.DIST_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh && printf '%s\n' "$DIST_KEY" > ~/.ssh/dist && chmod 600 ~/.ssh/dist
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/dist -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone -q --depth 1 git@github.com:Plaaaaaag/TelegramAero.git pub
+          rm -rf pub/server && cp -r server pub/server
+          cd pub && git add -A
+          git diff --cached --quiet && { echo "no change"; exit 0; }
+          git -c user.name=TelaGram-CI -c user.email=ci@telagram.local commit -qm "server: $(cd .. && git log -1 --pretty=%s | head -c 100)"
+          git push -q origin HEAD:master

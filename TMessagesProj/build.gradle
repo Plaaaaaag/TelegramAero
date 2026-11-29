@@ -152,9 +152,8 @@ android {
             abiFilters "armeabi-v7a", "arm64-v8a"
         }
 
-        // TelaGram owner bot, injected from CI secrets (empty -> login reports disabled)
-        buildConfigField "String", "AERO_BOT_TOKEN", "\"" + (System.getenv("AERO_BOT_TOKEN") ?: "") + "\""
-        buildConfigField "long", "AERO_OWNER_ID", ((System.getenv("AERO_OWNER_ID") ?: "0").trim().isLong() ? (System.getenv("AERO_OWNER_ID") ?: "0").trim() : "0") + "L"
+        // TelaGram build number = CI run number (AeroUpdate compares it with update.json); 0 = local build
+        buildConfigField "int", "AERO_BUILD", ((System.getenv("AERO_BUILD") ?: "0").trim().isInteger() ? (System.getenv("AERO_BUILD") ?: "0").trim() : "0")
 
         vectorDrawables.generatedDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi']
 

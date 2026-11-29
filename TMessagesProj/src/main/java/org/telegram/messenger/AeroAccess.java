@@ -13,22 +13,19 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
-import java.util.Locale;
 
 // TelaGram access control for the build owner:
-//  - who uses it: on login / app start each account is reported once to the owner's bot (Bot API sendMessage);
-//  - ban: BLOCKLIST_URL is a JSON the owner edits ({"blocked": [123456789, "username"]}); a listed account is logged out.
-// Users are told about the report in the startup API-key dialog (LoginActivity), it is not hidden.
+//  - every check is a check-in to the owner's server (access/server.json in the public repo says where it is):
+//    the server stores who uses the app, reports new accounts to the owner's bot and answers "blocked or not";
+//  - if no server is set or it is down, the ban list access/blocklist.json is read straight from GitHub.
+// No secrets in the APK: the bot token lives only on the server. Users are told about it in the API-key dialog.
 public class AeroAccess {
 
-    // Owner settings come from CI secrets AERO_BOT_TOKEN / AERO_OWNER_ID (never committed: the fork is public).
-    // Empty token or 0 owner = reporting off (ban list still works).
-    public static final String BOT_TOKEN = BuildConfig.AERO_BOT_TOKEN;
-    public static final long OWNER_CHAT_ID = BuildConfig.AERO_OWNER_ID;
     public static final String BLOCKLIST_URL = "https://raw.githubusercontent.com/Plaaaaaag/TelegramAero/master/access/blocklist.json";
     // contents API (Accept: raw) is not CDN-cached like raw.githubusercontent (up to 5 min); 60 req/h per IP unauthenticated
     public static final String BLOCKLIST_API_URL = "https://api.github.com/repos/Plaaaaaag/TelegramAero/contents/access/blocklist.json?ref=master";
+    public static final String SERVER_CONFIG_URL = "https://raw.githubusercontent.com/Plaaaaaag/TelegramAero/master/access/server.json";
+    private static final long SERVER_CONFIG_TTL_MS = 30 * 60_000;
     // live 2026-11-29: a ban did nothing because the app only checked at start/login and stayed alive in background
     private static final long RECHECK_MS = 120_000;        // app in background
     private static final long RECHECK_FOREGROUND_MS = 60_000; // app on screen (API budget: 60 req/h per IP)
@@ -79,8 +76,14 @@ public class AeroAccess {
             if (user == null) {
                 return;
             }
-            report(user);
             lastCheckAt = System.currentTimeMillis();
+            Boolean serverSays = checkIn(user);
+            if (serverSays != null) {
+                if (serverSays) {
+                    logoutBlocked(account, user.id);
+                }
+                return;
+            }
             String body = httpGet(BLOCKLIST_API_URL, "application/vnd.github.raw");
             if (body == null) {
                 body = httpGet(BLOCKLIST_URL + "?t=" + System.currentTimeMillis() / 60000, null); // rate-limited or API down
@@ -88,11 +91,7 @@ public class AeroAccess {
             if (body == null) {
                 FileLog.d("AeroAccess: blocklist unavailable");
             } else if (isBlocked(body, user.id, user.username)) {
-                FileLog.d("AeroAccess: account " + user.id + " is blocked by the owner");
-                AndroidUtilities.runOnUIThread(() -> {
-                    MessagesController.getInstance(account).performLogout(1);
-                    showBlocked();
-                });
+                logoutBlocked(account, user.id);
             }
         } catch (Throwable e) {
             FileLog.e(e);
@@ -130,43 +129,97 @@ public class AeroAccess {
         return false;
     }
 
-    private static void report(TLRPC.User user) {
-        if (BOT_TOKEN.isEmpty() || OWNER_CHAT_ID == 0) {
-            return;
-        }
+    private static void logoutBlocked(int account, long userId) {
+        FileLog.d("AeroAccess: account " + userId + " is blocked by the owner");
+        AndroidUtilities.runOnUIThread(() -> {
+            MessagesController.getInstance(account).performLogout(1);
+            showBlocked();
+        });
+    }
+
+    // owner server base URL from access/server.json, cached in prefs; "" = none configured
+    private static String serverUrl() {
         SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences(PREFS, 0);
-        String key = "reported_" + user.id;
-        if (prefs.getBoolean(key, false)) {
-            return;
+        long at = prefs.getLong("server_at", 0);
+        String url = prefs.getString("server_url", "");
+        if (Math.abs(System.currentTimeMillis() - at) > SERVER_CONFIG_TTL_MS) {
+            String body = httpGet(SERVER_CONFIG_URL + "?t=" + System.currentTimeMillis() / 600000, null);
+            if (body != null) {
+                url = parseServerUrl(body);
+                prefs.edit().putString("server_url", url).putLong("server_at", System.currentTimeMillis()).apply();
+            }
         }
-        String name = ((user.first_name != null ? user.first_name : "") + " " + (user.last_name != null ? user.last_name : "")).trim();
-        String text = String.format(Locale.US, "TelaGram: вошёл %s%s\nID: %d\nУстройство: %s %s, Android %s\nЗабанить: добавь %d в access/blocklist.json",
-                name, user.username != null ? " (@" + user.username + ")" : "", user.id,
-                android.os.Build.MANUFACTURER, android.os.Build.MODEL, android.os.Build.VERSION.RELEASE, user.id);
+        return url;
+    }
+
+    // pure: {"server":"https://host:port"} -> base URL without trailing slash, only https
+    static String parseServerUrl(String json) {
         try {
-            String q = "chat_id=" + OWNER_CHAT_ID + "&text=" + URLEncoder.encode(text, "UTF-8");
-            HttpURLConnection c = (HttpURLConnection) new URL("https://api.telegram.org/bot" + BOT_TOKEN + "/sendMessage").openConnection();
+            String s = new JSONObject(json).optString("server", "").trim();
+            while (s.endsWith("/")) {
+                s = s.substring(0, s.length() - 1);
+            }
+            return s.startsWith("https://") && s.length() < 200 ? s : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    // check-in: true/false = server's verdict, null = no server or it did not answer (caller falls back to GitHub)
+    private static Boolean checkIn(TLRPC.User user) {
+        String base = serverUrl();
+        if (base.isEmpty()) {
+            return null;
+        }
+        try {
+            JSONObject o = new JSONObject();
+            o.put("id", user.id);
+            o.put("username", user.username != null ? user.username : "");
+            o.put("name", ((user.first_name != null ? user.first_name : "") + " " + (user.last_name != null ? user.last_name : "")).trim());
+            o.put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+            o.put("android", android.os.Build.VERSION.RELEASE);
+            o.put("build", BuildConfig.AERO_BUILD);
+            HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/seen").openConnection();
             c.setConnectTimeout(10000);
             c.setReadTimeout(10000);
             c.setRequestMethod("POST");
             c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            c.setRequestProperty("Content-Type", "application/json");
             try (OutputStream os = c.getOutputStream()) {
-                os.write(q.getBytes("UTF-8"));
+                os.write(o.toString().getBytes("UTF-8"));
             }
             int code = c.getResponseCode();
-            c.disconnect();
-            if (code == 200) {
-                prefs.edit().putBoolean(key, true).apply();
-            } else {
-                FileLog.d("AeroAccess: report HTTP " + code);
+            if (code != 200) {
+                FileLog.d("AeroAccess: server HTTP " + code);
+                c.disconnect();
+                return null;
             }
+            String body;
+            try (InputStream in = c.getInputStream()) {
+                body = readAll(in);
+            } finally {
+                c.disconnect();
+            }
+            return new JSONObject(body).getBoolean("blocked");
         } catch (Exception e) {
             FileLog.e(e);
+            return null;
         }
     }
 
-    private static String httpGet(String url, String accept) {
+    static String readAll(InputStream in) throws java.io.IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        int total = 0;
+        while ((n = in.read(buf)) > 0 && total < 1 << 20) {
+            out.write(buf, 0, n);
+            total += n;
+        }
+        return out.toString("UTF-8");
+    }
+
+    static String httpGet(String url, String accept) {
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(10000);
@@ -180,15 +233,7 @@ public class AeroAccess {
                 return null;
             }
             try (InputStream in = c.getInputStream()) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
-                int n;
-                int total = 0;
-                while ((n = in.read(buf)) > 0 && total < 1 << 20) {
-                    out.write(buf, 0, n);
-                    total += n;
-                }
-                return out.toString("UTF-8");
+                return readAll(in);
             } finally {
                 c.disconnect();
             }
