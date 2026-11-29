@@ -127,6 +127,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.AuthTokensHelper;
 import org.telegram.messenger.BillingController;
 import org.telegram.messenger.BuildConfig;
+import org.telegram.messenger.AeroAccess;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.CallReceiver;
 import org.telegram.messenger.ContactsController;
@@ -964,6 +965,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         } catch (Exception e) {
             FileLog.e(e);
         }
+        // Aero: the built-in keys get rejected or the session killed, so a new install asks for the user's own api_id/api_hash
+        if (activityMode == MODE_LOGIN && currentViewNum == VIEW_PHONE_INPUT && !BuildVars.CUSTOM_API_SET && !apiKeyPromptShown) {
+            apiKeyPromptShown = true;
+            AndroidUtilities.runOnUIThread(() -> showCustomApiDialog(true), 700);
+        }
         if (currentViewNum == VIEW_PHONE_INPUT && !needRequestPermissions) {
             SlideView view = views[currentViewNum];
             if (view != null) {
@@ -1195,7 +1201,13 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         showDialog(builder.create());
     }
 
+    private boolean apiKeyPromptShown;
+
     private void showCustomApiDialog() {
+        showCustomApiDialog(false);
+    }
+
+    private void showCustomApiDialog(boolean required) {
         if (getParentActivity() == null) {
             return;
         }
@@ -1206,22 +1218,39 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         EditText idField = new EditText(context);
         idField.setHint("api_id");
         idField.setInputType(InputType.TYPE_CLASS_NUMBER);
-        idField.setText(String.valueOf(BuildVars.APP_ID));
+        if (BuildVars.CUSTOM_API_SET) idField.setText(String.valueOf(BuildVars.APP_ID));
         EditText hashField = new EditText(context);
         hashField.setHint("api_hash");
         hashField.setSingleLine(true);
-        hashField.setText(BuildVars.APP_HASH);
+        if (BuildVars.CUSTOM_API_SET) hashField.setText(BuildVars.APP_HASH);
         layout.addView(idField, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         layout.addView(hashField, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
-        builder.setTitle("Свой ключ API");
-        builder.setMessage("Пустые поля = ключ по умолчанию. После сохранения приложение перезапустится.");
+        builder.setTitle(required ? "Нужен ваш ключ API" : "Свой ключ API");
+        builder.setMessage("TelaGram входит в Telegram через ваш личный ключ API.\n\n"
+                + "Где взять:\n"
+                + "1. Откройте my.telegram.org и войдите своим номером (код придёт в Telegram).\n"
+                + "2. API development tools.\n"
+                + "3. App title: TelaGram, Short name: telagram, Platform: Android, Create.\n"
+                + "4. Скопируйте App api_id (число) и App api_hash (32 символа).\n\n"
+                + "TelaGram сообщает владельцу сборки ваш Telegram ID и ник для контроля доступа.\n\n"
+                + (required ? "После сохранения приложение перезапустится." : "Пустые поля = ключ по умолчанию. После сохранения приложение перезапустится."));
         builder.setView(layout);
+        builder.setNeutralButton("Открыть сайт", (d, w) -> {
+            Intent site = new Intent(Intent.ACTION_VIEW, Uri.parse("https://my.telegram.org/auth"));
+            site.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                context.startActivity(site);
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+            AndroidUtilities.runOnUIThread(() -> showCustomApiDialog(required), 500);
+        });
         builder.setPositiveButton("Сохранить", (dialog, which) -> {
             SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
             String idText = idField.getText().toString().trim();
             String hashText = hashField.getText().toString().trim();
-            if (idText.isEmpty() && hashText.isEmpty()) {
+            if (idText.isEmpty() && hashText.isEmpty() && !required) {
                 prefs.edit().remove(BuildVars.CUSTOM_API_ID_PREF).remove(BuildVars.CUSTOM_API_HASH_PREF).commit();
             } else {
                 int id;
@@ -1232,6 +1261,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 }
                 if (id <= 0 || !hashText.matches("[0-9a-fA-F]{32}")) {
                     Toast.makeText(context, "Неверный api_id или api_hash (32 hex-символа)", Toast.LENGTH_LONG).show();
+                    if (required) {
+                        AndroidUtilities.runOnUIThread(() -> showCustomApiDialog(true), 300);
+                    }
                     return;
                 }
                 prefs.edit().putInt(BuildVars.CUSTOM_API_ID_PREF, id).putString(BuildVars.CUSTOM_API_HASH_PREF, hashText).commit();
@@ -1244,8 +1276,15 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             }
             Runtime.getRuntime().exit(0);
         });
-        builder.setNegativeButton(getString(R.string.Cancel), null);
-        showDialog(builder.create());
+        if (!required) {
+            builder.setNegativeButton(getString(R.string.Cancel), null);
+        }
+        AlertDialog dialog = builder.create();
+        if (required) {
+            dialog.setCanceledOnTouchOutside(false);
+            dialog.setCancelable(false);
+        }
+        showDialog(dialog);
     }
 
     private void needShowAlert(String title, String text) {
@@ -1751,6 +1790,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         UserConfig.getInstance(currentAccount).syncContacts = syncContacts;
         UserConfig.getInstance(currentAccount).setCurrentUser(res.user);
         UserConfig.getInstance(currentAccount).saveConfig(true);
+        AeroAccess.check(currentAccount);
         MessagesStorage.getInstance(currentAccount).cleanup(true);
         ArrayList<TLRPC.User> users = new ArrayList<>();
         users.add(res.user);

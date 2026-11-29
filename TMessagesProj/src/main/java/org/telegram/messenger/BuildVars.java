@@ -32,6 +32,7 @@ public class BuildVars {
     public static String APP_HASH = "3e0cb5efcd52300aec5994fdfc5bdc16";
     public static final String CUSTOM_API_ID_PREF = "aero_api_id";
     public static final String CUSTOM_API_HASH_PREF = "aero_api_hash";
+    public static boolean CUSTOM_API_SET = false;
 
     // SafetyNet key for Google Identity SDK, set it to empty to disable
     public static String SAFETYNET_KEY = "AIzaSyDqt8P-7F7CPCseMkOiVRgb1LY8RN1bvH8";
@@ -59,6 +60,7 @@ public class BuildVars {
             if (customId > 0 && customHash != null && customHash.matches("[0-9a-fA-F]{32}")) {
                 APP_ID = customId;
                 APP_HASH = customHash;
+                CUSTOM_API_SET = true;
             }
             if (LOGS_ENABLED) {
                 final Thread.UncaughtExceptionHandler pastHandler = Thread.getDefaultUncaughtExceptionHandler();

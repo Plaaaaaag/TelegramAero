@@ -1815,7 +1815,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         } else {
             permissionItem.setVisibility(View.GONE);
         }
-        otherItem.setSubItemShown(leave_item, !isConference() || call != null && call.call != null && call.call.creator);
+        // Aero fix: upstream re-showed "End voice chat" for non-admins here; the server ignores their discard, so they just left
+        otherItem.setSubItemShown(leave_item, canManageCall());
         soundItem.setVisibility(isRtmpStream() && !call.isScheduled() ? View.GONE : View.VISIBLE);
         if (editTitleItem.getVisibility() == View.VISIBLE || permissionItem.getVisibility() == View.VISIBLE || inviteItem.getVisibility() == View.VISIBLE ||
                 screenItem.getVisibility() == View.VISIBLE || recordItem.getVisibility() == View.VISIBLE || leaveItem.getVisibility() == View.VISIBLE) {
