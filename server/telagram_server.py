@@ -108,8 +108,14 @@ def clean_seen(d):
         build = 0
     ack = d.get("ack")
     ack = [c for c in ack if isinstance(c, str) and 0 < len(c) <= 40][:100] if isinstance(ack, list) else []
+    platform = "desktop" if d.get("platform") == "desktop" else "android"
     return {"id": uid, "username": s("username", 64), "name": s("name", 128), "device": s("device", 128),
-            "android": s("android", 16), "build": build, "ack": ack}
+            "android": s("android", 16), "os": s("os", 64), "platform": platform, "build": build, "ack": ack}
+
+
+def user_key(uid, platform):
+    """users.json key: the Android record keeps the bare id (old data), the PC client gets '<id>@pc'"""
+    return f"{uid}@pc" if platform == "desktop" else str(uid)
 
 
 class RateLimit:
@@ -241,15 +247,17 @@ class State:
         """target -> list of user ids: '*' = all, else one id or everyone with that @username (call under LOCK)"""
         if target == "*":
             return list(self.users)
+        if isinstance(target, str) and target in self.users:  # exact record (panel row: '123' or '123@pc')
+            return [target]
         n = norm_target(target)
         if isinstance(n, int):
-            return [str(n)] if str(n) in self.users else []
+            return [k for k in (str(n), f"{n}@pc") if k in self.users]
         if isinstance(n, str):
             return [uid for uid, u in self.users.items() if (u.get("username") or "").lower() == n]
         return []
 
     def seen(self, info, ip):
-        uid = str(info["id"])
+        uid = user_key(info["id"], info["platform"])
         now = int(time.time())
         with LOCK:
             u = self.users.get(uid)
@@ -257,7 +265,7 @@ class State:
             if is_new:
                 u = {"first_seen": now, "count": 0}
                 self.users[uid] = u
-            u.update({k: info[k] for k in ("username", "name", "device", "android", "build")})
+            u.update({k: info[k] for k in ("username", "name", "device", "android", "os", "platform", "build")})
             u["last_seen"] = now
             u["ip"] = ip
             u["count"] = u.get("count", 0) + 1
@@ -275,8 +283,11 @@ class State:
         token, owner = self.cfg.get("BOT_TOKEN", ""), self.cfg.get("OWNER_ID", "")
         if not token or not owner:
             return
-        text = (f"TelaGram: вошёл {info['name']}" + (f" (@{info['username']})" if info["username"] else "")
-                + f"\nID: {info['id']}\nУстройство: {info['device']}, Android {info['android']}\nСборка: {info['build']}"
+        pc = info["platform"] == "desktop"
+        text = ((f"64Gram ПК: вошёл {info['name']}" if pc else f"TelaGram: вошёл {info['name']}")
+                + (f" (@{info['username']})" if info["username"] else "")
+                + f"\nID: {info['id']}\nУстройство: {info['device']}, "
+                + (info["os"] if pc else f"Android {info['android']}") + f"\nСборка: {info['build']}"
                 + "\nЗабанить: панель или access/blocklist.json")
         body = urllib.parse.urlencode({"chat_id": owner, "text": text}).encode()
         try:
@@ -323,16 +334,17 @@ th{color:var(--mut);font-weight:500}.mut{color:var(--mut)}.ban{color:var(--bad);
 <select id="cty"><option value="logout">Выход из аккаунта</option><option value="message">Сообщение</option><option value="update">Проверить обновление</option></select>
 <input id="cmsg" placeholder="текст (для «Сообщение»)" size="24">
 <button onclick="sendCmd()">Отправить</button> <button class="bad" onclick="clearCmd()">Очистить очередь</button></div>
-<div class="card"><b>Пользователи</b> <span class="mut" id="uc"></span> <input id="q" placeholder="поиск" oninput="draw()">
+<div class="card"><b>Пользователи</b> <span class="mut" id="uc"></span> <button id="tA" onclick="tab('android')">Телефон</button> <button id="tD" onclick="tab('desktop')">ПК</button> <input id="q" placeholder="поиск" oninput="draw()">
 <div class="wrap"><table><thead><tr><th>ID</th><th>Имя</th><th>Устройство</th><th>Сборка</th><th>Последний вход</th><th>Первый</th><th></th></tr></thead><tbody id="ub"></tbody></table></div></div>
 <p class="mut"><a href="/logout" style="color:var(--mut)">выйти</a></p></main><script>
-let S={users:{},blocked:[]};const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S={users:{},blocked:[]},P='android';const PL=u=>u.platform=='desktop'?'desktop':'android',RID=k=>String(k).replace('@pc','');
+function tab(p){P=p;draw()}const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const D=t=>t?new Date(t*1000).toLocaleString('ru-RU'):'';
 function isB(id,u){u=(u||'').toLowerCase();return S.blocked.some(b=>String(b).replace('@','').toLowerCase()==String(id)||(u&&String(b).replace('@','').toLowerCase()==u))}
 function draw(){const q=document.getElementById('q').value.toLowerCase();const rows=Object.entries(S.users).sort((a,b)=>b[1].last_seen-a[1].last_seen)
-.filter(([id,u])=>!q||(id+' '+u.name+' '+u.username+' '+u.device).toLowerCase().includes(q));
-ub.innerHTML=rows.map(([id,u])=>{const b=isB(id,u.username);return `<tr><td>${E(id)}</td><td class="${b?'ban':''}">${E(u.name)}${u.username?'<br><span class=mut>@'+E(u.username)+'</span>':''}</td><td>${E(u.device)}<br><span class=mut>Android ${E(u.android)}</span></td><td>${E(u.build)}</td><td>${D(u.last_seen)}<br><span class=mut>${E(u.ip)} · ${E(u.count)} раз</span></td><td>${D(u.first_seen)}</td><td>${b?`<button class=ok onclick="act('unban','${E(id)}')">Разбан</button>`:`<button class=bad onclick="act('ban','${E(id)}')">Бан</button>`} <button onclick="rowCmd('logout','${E(id)}')">Выход</button> <button onclick="rowCmd('message','${E(id)}')">Сообщ.</button>${u.cmds&&u.cmds.length?` <span class=mut>в очереди: ${u.cmds.length}</span>`:''}</td></tr>`}).join('');
-uc.textContent='('+Object.keys(S.users).length+')';bc.textContent='('+S.blocked.length+')';bl.textContent=S.blocked.join(', ')||'пусто'}
+.filter(([id,u])=>PL(u)==P&&(!q||(id+' '+u.name+' '+u.username+' '+u.device).toLowerCase().includes(q)));
+ub.innerHTML=rows.map(([k,u])=>{const id=RID(k),b=isB(id,u.username);return `<tr><td>${E(id)}</td><td class="${b?'ban':''}">${E(u.name)}${u.username?'<br><span class=mut>@'+E(u.username)+'</span>':''}</td><td>${E(u.device)}<br><span class=mut>${P=='desktop'?E(u.os):'Android '+E(u.android)}</span></td><td>${E(u.build)}</td><td>${D(u.last_seen)}<br><span class=mut>${E(u.ip)} · ${E(u.count)} раз</span></td><td>${D(u.first_seen)}</td><td>${b?`<button class=ok onclick="act('unban','${E(id)}')">Разбан</button>`:`<button class=bad onclick="act('ban','${E(id)}')">Бан</button>`} <button onclick="rowCmd('logout','${E(k)}')">Выход</button> <button onclick="rowCmd('message','${E(k)}')">Сообщ.</button>${u.cmds&&u.cmds.length?` <span class=mut>в очереди: ${u.cmds.length}</span>`:''}</td></tr>`}).join('');
+const all=Object.values(S.users),nd=all.filter(u=>PL(u)=='desktop').length;uc.textContent='('+all.length+')';tA.textContent='Телефон ('+(all.length-nd)+')';tD.textContent='ПК ('+nd+')';tA.className=P=='android'?'':'mut';tD.className=P=='desktop'?'':'mut';bc.textContent='('+S.blocked.length+')';bl.textContent=S.blocked.join(', ')||'пусто'}
 async function load(){const r=await fetch('/api/admin/state');if(r.status==401){location='/login';return}S=await r.json();draw()}
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json','X-Panel':'1'},body:JSON.stringify(b)});return r.json().catch(()=>({msg:'ошибка '+r.status}))}
 async function act(a,t){msg.textContent='…';const j=await post('/api/admin/'+a,{target:t});msg.textContent=j.msg;load()}
@@ -506,6 +518,10 @@ def selftest():
     assert clean_seen({"id": True}) is None and clean_seen({"id": -1}) is None and clean_seen([]) is None
     assert clean_seen({"id": 9, "build": "7"})["build"] == 0
     assert clean_seen({"id": 5, "ack": ["a", 3, "b" * 50]})["ack"] == ["a"] and clean_seen({"id": 5})["ack"] == []
+    pc = clean_seen({"id": 7, "platform": "desktop", "os": "Windows 10", "build": 1002013})
+    assert pc["platform"] == "desktop" and pc["os"] == "Windows 10" and pc["build"] == 1002013
+    assert clean_seen({"id": 7, "platform": "x"})["platform"] == "android"
+    assert user_key(7, "desktop") == "7@pc" and user_key(7, "android") == "7"
     assert parse_env("# c\nA=1\nB = x=y\n\n") == {"A": "1", "B": "x=y"}
     rl = RateLimit(2)
     assert rl.allow("a", 100) and rl.allow("a", 101) and not rl.allow("a", 102) and rl.allow("a", 170)
